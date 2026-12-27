@@ -3,6 +3,7 @@ import {
   calculatePositionSize,
   calculateRiskReward,
   emptyRules,
+  formatLotSize,
   getRiskMetrics,
   parseTradesCsv,
   tradesToCsv,
@@ -132,6 +133,29 @@ describe('risk calculations', () => {
       maxLotSize: 0.35,
     })
     expect(position).toMatchObject({ lots: 0.3, ounces: 30 })
+  })
+
+  it('preserves exact 0.29 lot sizes without floating-point under-rounding', () => {
+    const position = calculatePositionSize(2_900, 1, 2_000, 1_999, 100, {
+      lotStep: 0.01,
+      minLotSize: 0.01,
+      maxLotSize: 10,
+    })
+    expect(position?.lots).toBe(0.29)
+  })
+
+  it('formats lot sizes to the broker step precision', () => {
+    expect(formatLotSize(0.016, 0.001)).toBe('0.016')
+  })
+
+  it('reports requested risk and actual risk after lot-step rounding', () => {
+    const position = calculatePositionSize(5_999, 1, 2_000, 1_999, 100, {
+      lotStep: 0.1,
+      minLotSize: 0.1,
+      maxLotSize: 10,
+    })
+    expect(position?.riskAmount).toBeCloseTo(59.99)
+    expect(position?.actualRisk).toBe(50)
   })
 
   it('rejects positions below the minimum lot size and invalid broker limits', () => {

@@ -27,6 +27,7 @@ import {
   calculatePositionSize,
   calculateRiskReward,
   emptyRules,
+  formatLotSize,
   getRiskMetrics,
   localDate,
   parseTradesCsv,
@@ -584,8 +585,8 @@ function Calculators({ balance, rules }: { balance: number; rules: Rules }) {
           </div>
           <div className="result-box">
             {position ? <>
-              <div><span className="result-label">SUGGESTED POSITION SIZE</span><p className="result-value">{decimal.format(position.lots)} <span>lots</span></p></div>
-              <div className="result-breakdown"><span>Risk amount <strong>{money(position.riskAmount, true)}</strong></span><span>Gold exposure <strong>{decimal.format(position.ounces)} oz</strong></span></div>
+              <div><span className="result-label">SUGGESTED POSITION SIZE</span><p className="result-value">{formatLotSize(position.lots, rules.lotStep)} <span>lots</span></p></div>
+              <div className="result-breakdown"><span>Requested risk <strong>{money(position.riskAmount, true)}</strong></span><span>Actual risk <strong>{money(position.actualRisk, true)}</strong></span><span>Gold exposure <strong>{decimal.format(position.ounces)} oz</strong></span></div>
             </> : <p className="result-placeholder">{validPositionInputs ? 'Position is below the broker minimum or broker lot limits are invalid. Adjust risk, stop distance, or broker settings.' : 'Add your equity, entry, and stop to see a position size.'}</p>}
           </div>
           <p className="calculator-note"><CircleHelp size={14} /> Assumes 1 standard XAUUSD lot = 100 troy ounces. Confirm your broker’s contract specifications.</p>
@@ -673,7 +674,7 @@ function AccountRules({ rules, onChange }: { rules: Rules; onChange: (rules: Rul
             <div className="summary-line"><span>Profit-lock floor</span><strong>{rules.profitLockFloor ? money(rules.profitLockFloor) : 'Disabled'}</strong></div>
             <div className="summary-line"><span>Drawdown type</span><strong className="capitalize">{rules.drawdownMode}</strong></div>
             <div className="summary-line"><span>Profit target</span><strong>{rules.profitTarget ? money(rules.profitTarget) : 'Not set'}</strong></div>
-            <div className="summary-line"><span>Broker lots</span><strong>{decimal.format(rules.minLotSize)}–{decimal.format(rules.maxLotSize)} / {decimal.format(rules.lotStep)}</strong></div>
+            <div className="summary-line"><span>Broker lots</span><strong>{formatLotSize(rules.minLotSize, rules.lotStep)}–{formatLotSize(rules.maxLotSize, rules.lotStep)} / {formatLotSize(rules.lotStep, rules.lotStep)}</strong></div>
           </section>
           <section className="privacy-note"><ShieldCheck size={16} /><p><strong>Your data stays yours.</strong><br />Rules and trade history are stored only in your browser. Clearing browser data removes this workspace.</p></section>
         </aside>

@@ -52,6 +52,7 @@ export interface RiskMetrics {
 
 export interface PositionSize {
   riskAmount: number
+  actualRisk: number
   lots: number
   ounces: number
 }
@@ -185,17 +186,59 @@ export function calculatePositionSize(
     maxLotSize < minLotSize
   ) return null
   const riskAmount = (balance * riskPercent) / 100
-  const rawLots = riskAmount / (distance * contractSize)
-  const precision = Math.max(decimalPlaces(lotStep), decimalPlaces(minLotSize), decimalPlaces(maxLotSize))
-  const scale = 10 ** precision
-  const stepUnits = Math.round(lotStep * scale)
-  if (stepUnits <= 0) return null
-  const maxUnits = Math.floor((maxLotSize * scale) / stepUnits) * stepUnits
-  const rawUnits = Math.floor((rawLots * scale) / stepUnits) * stepUnits
-  const lotUnits = Math.min(rawUnits, maxUnits)
-  const lots = lotUnits / scale
-  if (lots < minLotSize || lots <= 0) return null
-  return { riskAmount, lots, ounces: lots * contractSize }
+  const balanceFraction = toFraction(balance)
+  const riskFraction = toFraction(riskPercent)
+  const entryFraction = toFraction(entry)
+  const stopFraction = toFraction(stop)
+  const contractFraction = toFraction(contractSize)
+  const stepFraction = toFraction(lotStep)
+  const minimumFraction = toFraction(minLotSize)
+  const maximumFraction = toFraction(maxLotSize)
+  if (
+    !balanceFraction ||
+    !riskFraction ||
+    !entryFraction ||
+    !stopFraction ||
+    !contractFraction ||
+    !stepFraction ||
+    !minimumFraction ||
+    !maximumFraction
+  ) return null
+
+  const distanceNumerator =
+    entryFraction.numerator * stopFraction.denominator -
+    stopFraction.numerator * entryFraction.denominator
+  const positiveDistanceNumerator = distanceNumerator < 0n ? -distanceNumerator : distanceNumerator
+  const distanceDenominator = entryFraction.denominator * stopFraction.denominator
+  const rawLotsNumerator =
+    balanceFraction.numerator *
+    riskFraction.numerator *
+    distanceDenominator *
+    contractFraction.denominator *
+    stepFraction.denominator
+  const rawLotsDenominator =
+    balanceFraction.denominator *
+    riskFraction.denominator *
+    100n *
+    positiveDistanceNumerator *
+    contractFraction.numerator *
+    stepFraction.numerator
+  const rawUnits = rawLotsNumerator / rawLotsDenominator
+  const maxUnits =
+    (maximumFraction.numerator * stepFraction.denominator) /
+    (maximumFraction.denominator * stepFraction.numerator)
+  const lotUnits = rawUnits < maxUnits ? rawUnits : maxUnits
+  const lotsNumerator = lotUnits * stepFraction.numerator
+  if (
+    lotUnits <= 0n ||
+    lotsNumerator * minimumFraction.denominator <
+      minimumFraction.numerator * stepFraction.denominator
+  ) return null
+
+  const lots = Number(lotsNumerator) / Number(stepFraction.denominator)
+  const actualRisk = lots * distance * contractSize
+  if (!Number.isFinite(lots) || !Number.isFinite(actualRisk) || !Number.isFinite(riskAmount)) return null
+  return { riskAmount, actualRisk, lots, ounces: lots * contractSize }
 }
 
 function decimalPlaces(value: number): number {
@@ -203,6 +246,32 @@ function decimalPlaces(value: number): number {
   const exponent = exponentText ? Number(exponentText) : 0
   const fractionLength = mantissa.split('.')[1]?.length ?? 0
   return Math.min(8, Math.max(0, fractionLength - exponent))
+}
+
+export function formatLotSize(lots: number, lotStep: number): string {
+  return new Intl.NumberFormat('en-US', {
+    maximumFractionDigits: decimalPlaces(lotStep),
+  }).format(lots)
+}
+
+interface Fraction {
+  numerator: bigint
+  denominator: bigint
+}
+
+function toFraction(value: number): Fraction | null {
+  if (!Number.isFinite(value)) return null
+  const [mantissa, exponentText] = value.toString().toLowerCase().split('e')
+  const exponent = exponentText ? Number(exponentText) : 0
+  const negative = mantissa.startsWith('-')
+  const unsignedMantissa = negative ? mantissa.slice(1) : mantissa
+  const [integerPart, fractionalPart = ''] = unsignedMantissa.split('.')
+  let numerator = BigInt(`${integerPart}${fractionalPart}`)
+  let denominator = 10n ** BigInt(fractionalPart.length)
+  if (exponent > 0) numerator *= 10n ** BigInt(exponent)
+  if (exponent < 0) denominator *= 10n ** BigInt(-exponent)
+  if (negative) numerator = -numerator
+  return { numerator, denominator }
 }
 
 export function calculateRiskReward(entry: number, stop: number, target: number, side: TradeSide): RiskReward | null {

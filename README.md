@@ -27,7 +27,7 @@ The app uses React, TypeScript, Tailwind CSS, and Recharts. Its settings and jou
 - Track starting balance, realized P&L, current equity, and manually entered open-position P&L.
 - Calculate daily loss, static maximum drawdown, intraday trailing drawdown, or end-of-day trailing drawdown using completed trading days only. Configure an optional cash profit-lock floor for trailing modes.
 - Monitor profit-target progress and the best-day share of net profit.
-- Estimate XAUUSD lots using a standard 100-troy-ounce contract, configurable broker lot step/minimum/maximum, and directional risk-to-reward. Position sizes always round down to the broker step and are rejected below the minimum.
+- Estimate XAUUSD lots using a standard 100-troy-ounce contract, configurable broker lot step/minimum/maximum, and directional risk-to-reward. Position sizes round down to the broker step, display at that precision, and show both requested and actual risk.
 - Review a balance curve and searchable trade journal; import or export CSV.
 - Configure account rules for your funding program. Changes save automatically in this browser.
 
