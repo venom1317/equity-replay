@@ -111,6 +111,20 @@ describe('risk calculations', () => {
     expect(position).toMatchObject({ lots: 0.5, ounces: 50 })
   })
 
+  it('does not round a raw size just below the next lot step upward', () => {
+    const balance = 2_999.999999999999
+    const riskAmount = (balance * 1) / 100
+    const rawLots = riskAmount / 100
+    const position = calculatePositionSize(balance, 1, 2_000, 1_999, 100, {
+      lotStep: 0.1,
+      minLotSize: 0.01,
+      maxLotSize: 10,
+    })
+    expect(rawLots).toBeLessThan(0.3)
+    expect(position?.lots).toBe(0.2)
+    expect(position?.lots).toBeLessThanOrEqual(rawLots)
+  })
+
   it('caps the rounded position size at the maximum broker lot size', () => {
     const position = calculatePositionSize(5_900, 1, 2_000, 1_999, 100, {
       lotStep: 0.1,

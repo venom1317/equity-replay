@@ -190,8 +190,8 @@ export function calculatePositionSize(
   const scale = 10 ** precision
   const stepUnits = Math.round(lotStep * scale)
   if (stepUnits <= 0) return null
-  const maxUnits = Math.floor((maxLotSize * scale + 1e-9) / stepUnits) * stepUnits
-  const rawUnits = Math.floor((rawLots * scale + 1e-9) / stepUnits) * stepUnits
+  const maxUnits = Math.floor((maxLotSize * scale) / stepUnits) * stepUnits
+  const rawUnits = Math.floor((rawLots * scale) / stepUnits) * stepUnits
   const lotUnits = Math.min(rawUnits, maxUnits)
   const lots = lotUnits / scale
   if (lots < minLotSize || lots <= 0) return null
