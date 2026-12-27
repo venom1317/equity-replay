@@ -252,7 +252,7 @@ function App() {
               today={today}
             />
           )}
-          {page === 'Calculators' && <Calculators balance={metrics.equity} />}
+          {page === 'Calculators' && <Calculators balance={metrics.equity} rules={data.rules} />}
           {page === 'Account rules' && <AccountRules rules={data.rules} onChange={setRules} />}
         </div>
         <footer className="page-footer">
@@ -336,7 +336,7 @@ function Overview({ data, metrics, today, onFloatingPnl, onNavigate }: {
         <MetricCard label="Daily drawdown" value={configured ? money(metrics.dailyDrawdown) : '—'} detail={configured && data.rules.dailyLossLimit > 0 ? `${money(Math.max(0, metrics.dailyRemaining))} remaining` : 'Daily limit not set'} icon={<ArrowDownRight size={18} />} tone={metrics.dailyRemaining <= 0 && data.rules.dailyLossLimit > 0 ? 'red' : 'neutral'}>
           <ProgressBar value={dailyPercent} tone={dailyPercent > 80 ? 'red' : 'green'} />
         </MetricCard>
-        <MetricCard label="Max drawdown" value={configured ? money(metrics.maxDrawdown) : '—'} detail={configured && data.rules.maxDrawdown > 0 ? `${money(Math.max(0, metrics.maxRemaining))} remaining` : 'Maximum limit not set'} icon={<ShieldCheck size={17} />} tone={metrics.maxRemaining <= 0 && data.rules.maxDrawdown > 0 ? 'red' : 'neutral'}>
+        <MetricCard label="Max drawdown" value={configured ? money(metrics.maxDrawdown) : '—'} detail={configured && data.rules.maxDrawdown > 0 ? `${money(metrics.maxRemaining)} remaining` : 'Maximum limit not set'} icon={<ShieldCheck size={17} />} tone={metrics.maxRemaining <= 0 && data.rules.maxDrawdown > 0 ? 'red' : 'neutral'}>
           <ProgressBar value={maxPercent} tone={maxPercent > 80 ? 'red' : 'green'} />
         </MetricCard>
       </div>
@@ -551,13 +551,23 @@ function Journal({ trades, onAdd, onRemove, onImport, onExport, today }: {
   )
 }
 
-function Calculators({ balance }: { balance: number }) {
+function Calculators({ balance, rules }: { balance: number; rules: Rules }) {
   const [riskPercent, setRiskPercent] = useState('1')
   const [entry, setEntry] = useState('')
   const [stop, setStop] = useState('')
   const [target, setTarget] = useState('')
   const [side, setSide] = useState<TradeSide>('Long')
-  const position = calculatePositionSize(balance, Number(riskPercent), Number(entry), Number(stop))
+  const position = calculatePositionSize(balance, Number(riskPercent), Number(entry), Number(stop), 100, {
+    lotStep: rules.lotStep,
+    minLotSize: rules.minLotSize,
+    maxLotSize: rules.maxLotSize,
+  })
+  const validPositionInputs =
+    balance > 0 &&
+    Number(riskPercent) > 0 &&
+    Number(entry) > 0 &&
+    Number(stop) > 0 &&
+    Number(entry) !== Number(stop)
   const rr = calculateRiskReward(Number(entry), Number(stop), Number(target), side)
 
   return (
@@ -576,7 +586,7 @@ function Calculators({ balance }: { balance: number }) {
             {position ? <>
               <div><span className="result-label">SUGGESTED POSITION SIZE</span><p className="result-value">{decimal.format(position.lots)} <span>lots</span></p></div>
               <div className="result-breakdown"><span>Risk amount <strong>{money(position.riskAmount, true)}</strong></span><span>Gold exposure <strong>{decimal.format(position.ounces)} oz</strong></span></div>
-            </> : <p className="result-placeholder">Add your equity, entry, and stop to see a position size.</p>}
+            </> : <p className="result-placeholder">{validPositionInputs ? 'Position is below the broker minimum or broker lot limits are invalid. Adjust risk, stop distance, or broker settings.' : 'Add your equity, entry, and stop to see a position size.'}</p>}
           </div>
           <p className="calculator-note"><CircleHelp size={14} /> Assumes 1 standard XAUUSD lot = 100 troy ounces. Confirm your broker’s contract specifications.</p>
         </section>
@@ -618,10 +628,11 @@ function AccountRules({ rules, onChange }: { rules: Rules; onChange: (rules: Rul
             </div>
           </section>
           <section className="surface rules-section">
-            <div className="rules-section-heading"><div className="rules-icon amber"><ShieldCheck size={18} /></div><div><h2>Drawdown limits</h2><p>Set your loss limits and choose how the maximum floor trails.</p></div></div>
+            <div className="rules-section-heading"><div className="rules-icon amber"><ShieldCheck size={18} /></div><div><h2>Drawdown limits</h2><p>Set your loss limits, trailing method, and optional profit-lock floor.</p></div></div>
             <div className="rules-field-grid">
               <Field label="Daily loss limit"><div className="input-prefix"><span>$</span><input aria-label="Daily loss limit" min="0" onChange={(event) => setNumber('dailyLossLimit', event.target.value)} placeholder="2,500" step="any" type="number" value={rules.dailyLossLimit || ''} /></div></Field>
               <Field label="Maximum drawdown"><div className="input-prefix"><span>$</span><input aria-label="Maximum drawdown limit" min="0" onChange={(event) => setNumber('maxDrawdown', event.target.value)} placeholder="5,000" step="any" type="number" value={rules.maxDrawdown || ''} /></div></Field>
+              <Field label="Profit-lock floor (optional)"><div className="input-prefix"><span>$</span><input aria-label="Profit-lock floor" min="0" onChange={(event) => setNumber('profitLockFloor', event.target.value)} placeholder="Disabled" step="any" type="number" value={rules.profitLockFloor || ''} /></div></Field>
             </div>
             <Field label="Maximum drawdown type">
               <div className="drawdown-options">
@@ -638,6 +649,14 @@ function AccountRules({ rules, onChange }: { rules: Rules; onChange: (rules: Rul
             </Field>
           </section>
           <section className="surface rules-section">
+            <div className="rules-section-heading"><div className="rules-icon"><Gauge size={18} /></div><div><h2>Broker lot limits</h2><p>Position sizes round down to the lot step and respect the configured minimum and maximum.</p></div></div>
+            <div className="rules-field-grid">
+              <Field label="Lot step"><input aria-label="Broker lot step" className="field-input" min="0.00000001" onChange={(event) => setNumber('lotStep', event.target.value)} placeholder="0.01" step="any" type="number" value={rules.lotStep || ''} /></Field>
+              <Field label="Minimum lot size"><input aria-label="Minimum broker lot size" className="field-input" min="0.00000001" onChange={(event) => setNumber('minLotSize', event.target.value)} placeholder="0.01" step="any" type="number" value={rules.minLotSize || ''} /></Field>
+              <Field label="Maximum lot size"><input aria-label="Maximum broker lot size" className="field-input" min="0.00000001" onChange={(event) => setNumber('maxLotSize', event.target.value)} placeholder="100" step="any" type="number" value={rules.maxLotSize || ''} /></Field>
+            </div>
+          </section>
+          <section className="surface rules-section">
             <div className="rules-section-heading"><div className="rules-icon purple"><Target size={18} /></div><div><h2>Consistency rule</h2><p>Maximum allowed share of total profit from your best day.</p></div></div>
             <Field label="Best day maximum"><div className="input-suffix"><input aria-label="Best day consistency limit" max="100" min="1" onChange={(event) => onChange({ ...rules, consistencyLimit: (Number(event.target.value) || 0) / 100 })} placeholder="40" step="1" type="number" value={rules.consistencyLimit ? Math.round(rules.consistencyLimit * 100) : ''} /><span>% of total profit</span></div></Field>
           </section>
@@ -651,8 +670,10 @@ function AccountRules({ rules, onChange }: { rules: Rules; onChange: (rules: Rul
             <h3>Configured limits</h3>
             <div className="summary-line"><span>Daily loss</span><strong>{rules.dailyLossLimit ? money(rules.dailyLossLimit) : 'Not set'}</strong></div>
             <div className="summary-line"><span>Maximum loss</span><strong>{rules.maxDrawdown ? money(rules.maxDrawdown) : 'Not set'}</strong></div>
+            <div className="summary-line"><span>Profit-lock floor</span><strong>{rules.profitLockFloor ? money(rules.profitLockFloor) : 'Disabled'}</strong></div>
             <div className="summary-line"><span>Drawdown type</span><strong className="capitalize">{rules.drawdownMode}</strong></div>
             <div className="summary-line"><span>Profit target</span><strong>{rules.profitTarget ? money(rules.profitTarget) : 'Not set'}</strong></div>
+            <div className="summary-line"><span>Broker lots</span><strong>{decimal.format(rules.minLotSize)}–{decimal.format(rules.maxLotSize)} / {decimal.format(rules.lotStep)}</strong></div>
           </section>
           <section className="privacy-note"><ShieldCheck size={16} /><p><strong>Your data stays yours.</strong><br />Rules and trade history are stored only in your browser. Clearing browser data removes this workspace.</p></section>
         </aside>

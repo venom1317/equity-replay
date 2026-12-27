@@ -14,13 +14,23 @@ export interface Trade {
   notes: string
 }
 
+export interface LotSizeConstraints {
+  lotStep: number
+  minLotSize: number
+  maxLotSize: number
+}
+
 export interface Rules {
   initialBalance: number
   dailyLossLimit: number
   maxDrawdown: number
+  profitLockFloor: number
   profitTarget: number
   consistencyLimit: number
   drawdownMode: DrawdownMode
+  lotStep: number
+  minLotSize: number
+  maxLotSize: number
 }
 
 export interface RiskMetrics {
@@ -56,9 +66,13 @@ export const emptyRules: Rules = {
   initialBalance: 0,
   dailyLossLimit: 0,
   maxDrawdown: 0,
+  profitLockFloor: 0,
   profitTarget: 0,
   consistencyLimit: 0.4,
   drawdownMode: 'eod',
+  lotStep: 0.01,
+  minLotSize: 0.01,
+  maxLotSize: 100,
 }
 
 export function getRiskMetrics(
@@ -81,31 +95,39 @@ export function getRiskMetrics(
 
   let highWatermark = rules.initialBalance
   let runningBalance = rules.initialBalance
-  const endOfDayBalances: number[] = []
+  let eodHighWatermark = rules.initialBalance
   let previousDay = ''
 
   for (const trade of ordered) {
     if (previousDay && trade.date !== previousDay) {
-      endOfDayBalances.push(runningBalance)
+      if (previousDay < today) eodHighWatermark = Math.max(eodHighWatermark, runningBalance)
     }
     runningBalance += trade.pnl
     highWatermark = Math.max(highWatermark, runningBalance)
     previousDay = trade.date
   }
-  if (previousDay) endOfDayBalances.push(runningBalance)
+  if (previousDay && previousDay < today) {
+    eodHighWatermark = Math.max(eodHighWatermark, runningBalance)
+  }
 
-  const eodHighWatermark = Math.max(rules.initialBalance, ...endOfDayBalances)
   const referenceBalance =
     rules.drawdownMode === 'static'
       ? rules.initialBalance
       : rules.drawdownMode === 'trailing'
         ? highWatermark
         : eodHighWatermark
-  const drawdownFloor =
+  const calculatedFloor =
     rules.drawdownMode === 'static'
       ? rules.initialBalance - rules.maxDrawdown
-      : Math.max(rules.initialBalance, referenceBalance - rules.maxDrawdown)
-  const maxDrawdown = Math.max(0, referenceBalance - equity)
+      : Math.max(rules.initialBalance, referenceBalance) - rules.maxDrawdown
+  const drawdownFloor =
+    rules.drawdownMode === 'static'
+      ? calculatedFloor
+      : rules.profitLockFloor > 0
+        ? Math.max(calculatedFloor, rules.profitLockFloor)
+        : calculatedFloor
+  const maxRemaining = equity - drawdownFloor
+  const maxDrawdown = Math.max(0, rules.maxDrawdown - maxRemaining)
   const bestDay = Math.max(
     0,
     ...[...new Set(ordered.map((trade) => trade.date))].map((date) =>
@@ -125,7 +147,7 @@ export function getRiskMetrics(
     dailyDrawdown,
     dailyRemaining: rules.dailyLossLimit - dailyDrawdown,
     maxDrawdown,
-    maxRemaining: rules.maxDrawdown - maxDrawdown,
+    maxRemaining,
     drawdownFloor,
     totalProfit,
     targetProgress:
@@ -145,12 +167,42 @@ export function calculatePositionSize(
   entry: number,
   stop: number,
   contractSize = 100,
+  constraints: LotSizeConstraints = { lotStep: 0.01, minLotSize: 0.01, maxLotSize: 100 },
 ): PositionSize | null {
   const distance = Math.abs(entry - stop)
-  if (balance <= 0 || riskPercent <= 0 || distance <= 0 || contractSize <= 0) return null
+  const { lotStep, minLotSize, maxLotSize } = constraints
+  if (
+    ![balance, riskPercent, entry, stop, contractSize].every(Number.isFinite) ||
+    balance <= 0 ||
+    riskPercent <= 0 ||
+    distance <= 0 ||
+    contractSize <= 0 ||
+    !Number.isFinite(lotStep) ||
+    !Number.isFinite(minLotSize) ||
+    !Number.isFinite(maxLotSize) ||
+    lotStep <= 0 ||
+    minLotSize <= 0 ||
+    maxLotSize < minLotSize
+  ) return null
   const riskAmount = (balance * riskPercent) / 100
-  const ounces = riskAmount / distance
-  return { riskAmount, lots: ounces / contractSize, ounces }
+  const rawLots = riskAmount / (distance * contractSize)
+  const precision = Math.max(decimalPlaces(lotStep), decimalPlaces(minLotSize), decimalPlaces(maxLotSize))
+  const scale = 10 ** precision
+  const stepUnits = Math.round(lotStep * scale)
+  if (stepUnits <= 0) return null
+  const maxUnits = Math.floor((maxLotSize * scale + 1e-9) / stepUnits) * stepUnits
+  const rawUnits = Math.floor((rawLots * scale + 1e-9) / stepUnits) * stepUnits
+  const lotUnits = Math.min(rawUnits, maxUnits)
+  const lots = lotUnits / scale
+  if (lots < minLotSize || lots <= 0) return null
+  return { riskAmount, lots, ounces: lots * contractSize }
+}
+
+function decimalPlaces(value: number): number {
+  const [mantissa, exponentText] = value.toString().toLowerCase().split('e')
+  const exponent = exponentText ? Number(exponentText) : 0
+  const fractionLength = mantissa.split('.')[1]?.length ?? 0
+  return Math.min(8, Math.max(0, fractionLength - exponent))
 }
 
 export function calculateRiskReward(entry: number, stop: number, target: number, side: TradeSide): RiskReward | null {

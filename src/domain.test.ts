@@ -57,9 +57,41 @@ describe('risk calculations', () => {
       { ...trades[1], date: '2026-01-01', pnl: -600 },
     ]
     const base = { ...emptyRules, initialBalance: 10_000, maxDrawdown: 2_000 }
-    expect(getRiskMetrics(history, { ...base, drawdownMode: 'static' }, 0, '2026-01-03').drawdownFloor).toBe(8_000)
-    expect(getRiskMetrics(history, { ...base, drawdownMode: 'trailing' }, 0, '2026-01-03').drawdownFloor).toBe(11_000)
-    expect(getRiskMetrics(history, { ...base, drawdownMode: 'eod' }, 0, '2026-01-03').drawdownFloor).toBe(10_400)
+    const staticMetrics = getRiskMetrics(history, { ...base, drawdownMode: 'static' }, 0, '2026-01-03')
+    const trailingMetrics = getRiskMetrics(history, { ...base, drawdownMode: 'trailing' }, 0, '2026-01-03')
+    const eodMetrics = getRiskMetrics(history, { ...base, drawdownMode: 'eod' }, 0, '2026-01-03')
+    expect(staticMetrics.drawdownFloor).toBe(8_000)
+    expect(trailingMetrics.drawdownFloor).toBe(11_000)
+    expect(trailingMetrics.maxRemaining).toBe(1_400)
+    expect(trailingMetrics.maxDrawdown).toBe(600)
+    const breached = getRiskMetrics(history, { ...base, drawdownMode: 'trailing' }, -2_000, '2026-01-03')
+    expect(breached.maxRemaining).toBe(-600)
+    expect(breached.maxDrawdown).toBe(2_600)
+    expect(eodMetrics.drawdownFloor).toBe(10_400)
+  })
+
+  it('keeps the initial-balance trailing floor and applies an optional profit-lock floor', () => {
+    const base = { ...emptyRules, initialBalance: 10_000, maxDrawdown: 2_000, drawdownMode: 'trailing' as const }
+    const belowInitial = [{ ...trades[0], pnl: -500 }]
+    expect(getRiskMetrics(belowInitial, base, 0, '2026-01-02').drawdownFloor).toBe(8_000)
+
+    const profitable = [{ ...trades[0], pnl: 3_000 }]
+    expect(getRiskMetrics(profitable, { ...base, profitLockFloor: 11_500 }, 0, '2026-01-02').drawdownFloor).toBe(11_500)
+  })
+
+  it('excludes the current unfinished day from the EOD trailing floor', () => {
+    const history = [
+      { ...trades[0], date: '2026-01-01', pnl: 1_500 },
+      { ...trades[1], date: '2026-01-02', pnl: 5_000 },
+    ]
+    const metrics = getRiskMetrics(
+      history,
+      { ...emptyRules, initialBalance: 10_000, maxDrawdown: 2_000, drawdownMode: 'eod' },
+      0,
+      '2026-01-02',
+    )
+    expect(metrics.drawdownFloor).toBe(9_500)
+    expect(metrics.maxRemaining).toBe(7_000)
   })
 
   it('rejects invalid risk inputs and respects long and short direction', () => {
@@ -68,6 +100,42 @@ describe('risk calculations', () => {
     expect(calculateRiskReward(2_000, 1_990, 2_020, 'Long')?.ratio).toBe(2)
     expect(calculateRiskReward(2_000, 2_010, 1_980, 'Short')?.ratio).toBe(2)
     expect(calculateRiskReward(2_000, 2_010, 2_020, 'Long')).toBeNull()
+  })
+
+  it('rounds position sizes down to the configured broker lot step', () => {
+    const position = calculatePositionSize(5_900, 1, 2_000, 1_999, 100, {
+      lotStep: 0.1,
+      minLotSize: 0.1,
+      maxLotSize: 10,
+    })
+    expect(position).toMatchObject({ lots: 0.5, ounces: 50 })
+  })
+
+  it('caps the rounded position size at the maximum broker lot size', () => {
+    const position = calculatePositionSize(5_900, 1, 2_000, 1_999, 100, {
+      lotStep: 0.1,
+      minLotSize: 0.1,
+      maxLotSize: 0.35,
+    })
+    expect(position).toMatchObject({ lots: 0.3, ounces: 30 })
+  })
+
+  it('rejects positions below the minimum lot size and invalid broker limits', () => {
+    expect(calculatePositionSize(990, 1, 2_000, 1_999, 100, {
+      lotStep: 0.01,
+      minLotSize: 0.1,
+      maxLotSize: 10,
+    })).toBeNull()
+    expect(calculatePositionSize(5_000, 1, 2_000, 1_990, 100, {
+      lotStep: 0,
+      minLotSize: 0.01,
+      maxLotSize: 10,
+    })).toBeNull()
+    expect(calculatePositionSize(5_000, 1, 2_000, 1_990, 100, {
+      lotStep: 0.01,
+      minLotSize: 0.1,
+      maxLotSize: 0.05,
+    })).toBeNull()
   })
 
   it('round-trips quoted notes through CSV and reports invalid trade rows', () => {
