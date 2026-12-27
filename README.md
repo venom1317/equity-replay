@@ -1,41 +1,51 @@
 # Equity Replay
 
-A local-first prop firm risk desk: track account health and drawdown limits, journal trades, and plan position sizes without an account, paid API, or external backend. Your dashboard data stays in your browser.
+**[Open the dashboard](https://venom1317.github.io/equity-replay/)** · [Report an issue](https://github.com/venom1317/equity-replay/issues/new) · [Python CLI](#python-equity-replay-cli)
 
-## Risk dashboard
+Track how much room you have before a drawdown limit, review your best trading day and size an XAUUSD position. The dashboard runs in your browser without a sign-in or broker connection.
 
-### Run locally
+[![Equity Replay overview before account setup, showing balance, equity, drawdown limits and the trade journal](docs/dashboard.webp)](https://venom1317.github.io/equity-replay/)
 
-Requires Node.js 20.19+ or 22.12+.
+## Try a sample account
 
-```sh
-npm install
-npm run dev
-```
+1. Open **Account rules** and enter a starting balance of $5,000. Set a static maximum loss of $200 and a daily loss limit of $100.
+2. In **Trade journal**, log a sample trade for today with a $30 loss. Leave open P&L at zero.
+3. In **Overview**, check for a $4,970 balance, $70 of daily loss room and $170 above the static floor of $4,800.
 
-Build and preview the production site:
+Use a separate browser profile for the example so it stays out of your journal.
 
-```sh
-npm run build
-npm run preview
-```
+## Choose a drawdown rule
 
-The app uses React, TypeScript, Tailwind CSS, and Recharts. Its settings and journal are stored in browser `localStorage`; there is no login, analytics, or brokerage connection. Export your journal to CSV regularly if you need a backup. Clearing this browser's site data removes the local workspace.
+| Mode | What moves the loss floor |
+| --- | --- |
+| Static | The floor stays at starting balance minus the maximum loss. |
+| Intraday trailing | The highest recorded balance raises the floor. Unrecorded floating peaks are missing. |
+| End-of-day trailing | Only completed days can raise the floor. Today's gains are excluded until the day closes. |
 
-### Dashboard features
+The dashboard uses recorded trades and manually entered floating P&L. Check the reset time, contract size and drawdown rules against your provider's terms. A historical breach between entries may go undetected.
 
-- Track starting balance, realized P&L, current equity, and manually entered open-position P&L.
-- Calculate daily loss, static maximum drawdown, intraday trailing drawdown, or end-of-day trailing drawdown using completed trading days only. Configure an optional cash profit-lock floor for trailing modes.
-- Monitor profit-target progress and the best-day share of net profit.
-- Estimate XAUUSD lots using a standard 100-troy-ounce contract, configurable broker lot step/minimum/maximum, and directional risk-to-reward. Position sizes round down to the broker step, display at that precision, and show both requested and actual risk.
-- Review a balance curve and searchable trade journal; import or export CSV.
-- Configure account rules for your funding program. Changes save automatically in this browser.
+## Calculators and journal
 
-The account begins unconfigured. Enter your own starting balance and limits in **Account rules**. There are no seeded trades or example results. The calculator's XAUUSD estimate assumes a standard contract; verify your broker's specifications. Rules vary by funding program, so confirm limits, reset times, and drawdown details against your agreement. This tool is for planning and record-keeping, not financial advice.
+- Compare requested risk with estimated risk after rounding down to the configured lot step. Check the broker minimum and maximum. The gold calculator assumes 100 troy ounces per lot.
+- Track profit target progress and the best day's share of net profit. Review the balance curve and search past trades.
+- Export a CSV backup before clearing site data. Settings and trades live in this browser's local storage and do not sync across devices.
 
 ### Journal CSV format
 
 Import and export use these columns: `date,symbol,side,entry,exit,size,pnl,risk,notes`. Dates use `YYYY-MM-DD`, sides are `Long` or `Short`, and P&L and risk are entered in account currency. CSV files are processed in the browser and are not uploaded.
+
+## Run the dashboard locally
+
+Use Node.js 24 and npm. The frontend uses React, TypeScript, Tailwind CSS and Recharts.
+
+```sh
+git clone https://github.com/venom1317/equity-replay.git
+cd equity-replay
+npm ci
+npm run dev
+```
+
+Run `npm run build` and then `npm run preview` to check the production build.
 
 ## Python equity replay CLI
 
@@ -80,12 +90,12 @@ npm test
 python -m unittest -v
 ```
 
-## GitHub Pages
+## Deployment
 
-The Vite base path is configured for this repository, and `npm run build` creates a static site in `dist/`. Publish that directory with a GitHub Pages workflow or other static hosting setup. In repository **Settings → Pages**, select **GitHub Actions** when using a Pages deployment workflow. No backend or secrets are required.
+[GitHub Actions](https://github.com/venom1317/equity-replay/actions/workflows/pages.yml) tests and builds pull requests. Pushes to `main` publish the compiled `dist/` directory to GitHub Pages. Forks should update the base path in `vite.config.ts` and select GitHub Actions as the Pages source.
 
 ## Contributing
 
 Run both test commands above. Include a small anonymized failing example and a regression test with fixes. Keep private exports out of commits.
 
-Released under CC0 1.0. See LICENSE.
+Released under CC0 1.0. See [LICENSE](LICENSE).
